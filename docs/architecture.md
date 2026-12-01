@@ -27,8 +27,7 @@ User Question
     -> Query Rewriting
     -> Exact ID lookup or semantic candidate retrieval
     -> Validated records
-    -> Context Construction
-    -> Local LLM
+    -> Direct field lookup, model-selected field evidence or narrative generation
     -> Answer and Retrieved Sources
 
 ## Hybrid Retrieval
@@ -58,9 +57,27 @@ the user's order and do not have cosine scores.
 For an explicit multi-document request, the application reserves response and
 template space using a conservative UTF-8 byte bound on the input. If the
 documents cannot fit as a group, it asks the user to split the request or increase
-the context window. A truncated answer or an incomplete set of source citations
-produces a notice with all retrieved sources. Citation coverage alone cannot
-establish factual accuracy.
+the context window. The answer path checks the input size before model calls, including requests
+with a single record. Structured responses must account for every document.
+Invalid output yields a notice with the retrieved sources. Narrative comparisons
+also check citation coverage and generation length.
+
+## Answer evidence
+
+For factual questions, the app reads each retrieved record's original Excel
+through the existing source-path checks and parser. Both the document ID and
+the reserialized normalized record must match the indexed text. This requires
+no database migration. Plain explicit-ID requests for named fields can render
+the values directly. Other factual requests make one answer-model call to
+select fields and indicate whether each record supports the question. The
+renderer validates each document key and field selection, and quotes original
+values under their own labels. A parts entry cannot create a new action in this
+rendering path. A model can still choose the wrong field or misjudge support.
+
+Recognized aggregate or synthesis requests, as well as missing, unreadable or
+mismatched originals, use the existing narrative path with the indexed text.
+Its prompt distinguishes cause, action and parts; the generated prose still
+requires factual review. Large workbooks add local read cost on factual requests.
 
 ## Query Rewrite Recovery
 

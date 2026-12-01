@@ -95,7 +95,7 @@ Developer documentation added after that tag is maintained on main.
 - Persistent ChromaDB vector storage
 - Semantic and hybrid search with RRF
 - Direct document ID lookup and local Qwen selection of relevant candidate records
-- Document-grounded question answering
+- Factual answers quote document-specific Excel fields. Simple explicit field lookups can skip answer generation.
 - Conversational RAG with query rewriting and safe fallback
 - Single and batch Excel document uploads
 - Compensating cleanup for failed ingestion
