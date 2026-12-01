@@ -8,6 +8,32 @@ built with Python, Ollama, ChromaDB, SQLite, and Streamlit.
 Version: v0.1.0
 Status: MVP / Local Prototype
 
+### Intended scope for v0.1.1
+
+The release target is a single-user local development prototype for one vehicle
+A/S maintenance Excel template. The version above is the currently registered version.
+
+| Task | Example question | What to expect |
+|---|---|---|
+| Look up or compare explicit records | `TEST-AS-002와 TEST-AS-001의 조치 내용 비교` | Up to six distinct IDs, in the requested order. Check the original workbook for each record. |
+| Read recorded facts | `TEST-AS-001의 증상과 조치 내용을 알려줘` | Original field values with a document reference. Missing requested fields are labelled `미기록`. |
+| Count parts in named records | `TEST-AS-001과 TEST-AS-002의 사용 부품 수량 합계` | Python totals explicit item counts by unit. Unknown quantities or unverifiable originals permit only confirmed subtotals. |
+| Explore similar cases | `야간 표시가 흐려진 여러 차량의 조치 내용을 비교해줘` | The default search examines up to six candidates and returns up to three selected records. A relevant record may fall outside the candidates or be missed by the selector. |
+
+A search with no selected cases describes that search window. When the return
+limit cuts the selection, the answer lists the omitted IDs separately from its
+citations. A failed source check identifies the affected ID and reason. Partial
+answers use the verified originals.
+
+**Known quantity issue.** A D20 cell can contain both parts issued and parts
+consumed. The current parser can double-count them (for example, five washers
+issued and two used can be reported as seven used). Such records require manual
+verification. This defect blocks registration of the release target.
+
+Corpus-wide statistics, general-purpose document processing, PDF retrieval,
+OCR, authentication and multi-user operation are future work. PDF text extraction
+is available as a standalone tool.
+
 ## Start Here — Codex Onboarding
 
 New to this project? Clone the repository, open the project

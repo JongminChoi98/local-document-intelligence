@@ -901,6 +901,18 @@ git diff
 
 기존 v0.1.0 태그를 임의로 변경하지 않는다.
 
+### v0.1.1 등록 준비
+
+대상은 단일 사용자 로컬 개발 프로토타입이다. 합성 회귀에서 발견한 차단 결함을
+해결하고 재검증한 후 최종 승인을 받아 버전을 갱신한다. 승인 전 사전 확인에는
+`uv version --dry-run --no-sync --offline 0.1.1`을 사용할 수 있다.
+
+승인 후 `uv version --no-sync --offline 0.1.1`로 pyproject.toml의 프로젝트 버전과
+uv.lock의 로컬 프로젝트 항목을 함께 갱신한다. README.md와 docs/architecture.md의 상단
+Version, app.py의 사이드바 버전 표시도 맞춘다. 초기 MVP 설명과 이전 태그 재현 명령의
+v0.1.0 표기는 역사적 기준이다. `uv lock --check --offline`과 `git diff --check`를 실행하고
+변경 범위를 검토한 뒤 승인된 릴리스 커밋에 주석 태그를 연결한다.
+
 ## 22. Security and Deployment Limitations
 
 현재 시스템은 단일 사용자 로컬 프로토타입이다.
@@ -912,7 +924,7 @@ git diff
 - Audit Logging
 - 완전한 오프라인 동작 검증
 - 외부 네트워크 통신 차단 검증
-- 정량적 검색 및 답변 품질 평가
+- 실제 업무 분포에서의 정량적 검색·답변 품질 검증(합성 데이터 평가는 수행함)
 - 운영 환경 백업 및 복구
 - 사내 운영 서버 배포
 

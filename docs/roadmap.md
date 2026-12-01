@@ -30,9 +30,25 @@ improving document preprocessing.
 Avoid adding individual mapping rules for every
 maintenance document template.
 
+## Release gate for the local prototype
+
+The single-user v0.1.1 release target requires correct explicit-ID lookup,
+verified citations, conservative part counts, and distinct failure and partial
+result messages. Final validation found a double count when D20 lists both an
+issued quantity and the quantity actually consumed. The release gate requires
+a correct verified used count or a clear abstention on that case, with regression
+coverage for simple totals and incomplete quantities.
+
+Similar-case search can miss relevant records or select a neighboring fault.
+Its candidate and return limits remain visible to users. Establish operational
+quality with independently labelled, authorized maintenance records before
+considering internal deployment.
+
 ## Post-MVP Development
 
 ### Document Intelligence
+
+- Whole-collection statistics and advanced analysis
 
 - General-purpose document processing
 - Support for inconsistent document templates

@@ -66,8 +66,13 @@ def ask(
     if not matches:
         if calculation and retrieval.status == "no_match":
             return finish(_CALCULATION_SCOPE, "calculation_notice", "calculation_limit")
-        scope = f"검색 후보 {retrieval.candidate_count}건에서 " if retrieval.candidate_count else ""
-        return finish(scope + "질문과 관련된 정비 기록을 찾을 수 없습니다.", "notice")
+        if retrieval.candidate_count:
+            return finish(
+                f"이번 검색 후보 {retrieval.candidate_count}건에서 관련 기록을 선별하지 못했습니다. "
+                "다른 표현으로 검색하거나 문서번호를 지정해 확인해 주세요.",
+                "notice",
+            )
+        return finish("검색할 후보 문서가 없습니다. 등록 문서 목록을 확인해 주세요.", "notice")
 
     documents, records, failures = [], [], []
     for doc in matches:
@@ -107,7 +112,11 @@ def ask(
             if required and retrieval.status == "exact":
                 reason += "\n\n검증된 요청 필드:\n\n" + render_lookup(documents, records, required)
             return finish(reason, "calculation_notice", "calculation_limit")
-        return finish(render_quantities(documents, records, partial=bool(failures)), "part_quantities")
+        answer = render_quantities(documents, records, partial=bool(failures))
+        return finish(
+            answer + "\n\n불출량과 실제 사용량이 함께 적힌 경우 중복 합산될 수 있습니다. 원본 D20에서 사용량을 확인해 주세요.",
+            "part_quantities",
+        )
 
     direct = lookup_fields(current, matches) if retrieval.status == "exact" else []
     if direct:

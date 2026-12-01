@@ -22,6 +22,11 @@ This is not a fully atomic transaction.
 
 ## Question Answering Pipeline
 
+The v0.1.1 release target covers local, single-user use of the supported A/S
+workbook. Semantic search supports case exploration. An empty selection describes
+only the candidates examined in that request. Explicit lookup can check records
+whose IDs are already known.
+
 User Question
     -> Conversation History
     -> Query Rewriting
@@ -59,7 +64,7 @@ limits apply, both notices are shown.
 
 The selector checks the entire batch against its context budget before calling
 the model. An oversized candidate batch returns a scope-narrowing notice.
-A valid empty selection skips answer generation. Invalid output or an
+A valid empty selection skips answer generation and reports the candidate scope. Invalid output or an
 unavailable classifier yields a separate retry notice. The answer's field
 model independently checks the verified input and stops if that context is
 too large. None of these failure paths claims a complete comparison.
@@ -117,7 +122,10 @@ package rates, inventory, returns or summary lines can make an item or cell
 unusable. With an unknown item or an unverified document, the response shows
 only confirmed subtotals. A request for a specific subset, an average, or a
 collection-wide statistic receives a scope or capability notice. The answer
-model never supplies a numerical aggregate.
+model never supplies a numerical aggregate. Some free-text labels can still
+cause a deterministic overcount. In particular, a single D20 cell with issued
+and consumed counts needs manual verification. See the release gate in
+[the roadmap](roadmap.md).
 
 ## Query Rewrite Recovery
 

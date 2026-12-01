@@ -390,8 +390,8 @@ with st.sidebar:
 st.title("A/S 정비 이력 질의응답")
 
 st.caption(
-    "등록된 차량 A/S 정비 기록을 검색하고 "
-    "관련 문서를 근거로 답변합니다."
+    "단일 사용자용 로컬 개발 프로토타입입니다. 일반 검색은 상위 후보 6건에서 최대 3건을 보여 줍니다. "
+    "후보 밖에도 관련 기록이 있을 수 있습니다. 문서번호를 지정하면 최대 6건을 직접 조회합니다."
 )
 
 for index, message in enumerate(st.session_state.messages):
