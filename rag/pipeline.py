@@ -1,9 +1,10 @@
 import argparse
 import json
+import re
 from time import perf_counter
 
-from retrieval.hybrid import search_hybrid
-from llm.ollama import generate_answer
+from retrieval.hybrid import retrieve_hybrid
+from llm.ollama import generate_answer, messages_fit
 from llm.settings import GenerationSettings
 
 
@@ -95,13 +96,28 @@ def ask(
 ) -> dict:
     started = perf_counter()
 
-    documents = search_hybrid(question, top_k)
+    retrieval = retrieve_hybrid(question, top_k)
     retrieval_seconds = perf_counter() - started
+    documents = retrieval.documents
+    messages = build_messages(question, documents) if documents else []
+    multi_id = retrieval.status == "exact" and len(documents) > 1
+    if multi_id:
+        messages[0]["content"] += (
+            "\n지정된 모든 문서를 빠짐없이 다루고 각 문서에 해당하는 [번호]를 표시하세요. "
+            "정보가 없는 항목도 해당 참조 번호와 함께 명시하세요."
+        )
+        if not messages_fit(messages, settings):
+            retrieval.status = "context_limit"
+            retrieval.notice = (
+                "지정한 문서 전체를 현재 컨텍스트에 안전하게 담을 수 없습니다. "
+                "문서번호를 나누거나 Context Window를 늘려 주세요."
+            )
 
-    if not documents:
+    if not documents or retrieval.notice:
         return {
             "question": question,
-            "answer": "질문과 관련된 정비 기록을 찾을 수 없습니다.",
+            "answer": retrieval.notice or "질문과 관련된 정비 기록을 찾을 수 없습니다.",
+            "retrieval_status": retrieval.status,
             "sources": [],
             "retrieval_seconds": retrieval_seconds,
             "generation_seconds": 0.0,
@@ -109,8 +125,20 @@ def ask(
             "done_reason": None,
         }
 
-    messages = build_messages(question, documents)
     result = generate_answer(messages, settings)
+    answer = result["answer"]
+    status = retrieval.status
+    if multi_id:
+        references = set()
+        for group in re.findall(r"\[([0-9]+(?:\s*,\s*[0-9]+)*)\]", answer):
+            references.update(number.strip() for number in group.split(","))
+        expected = {str(i) for i in range(1, len(documents) + 1)}
+        if result["done_reason"] == "length" or references != expected:
+            status = "incomplete_answer"
+            answer = (
+                f"지정한 {len(documents)}개 문서를 찾았지만 생성된 답변에서 전체 문서의 "
+                "인용을 확인하지 못했습니다. 아래 참조 문서를 확인하거나 질문을 나누어 주세요."
+            )
 
     sources = [
         {
@@ -124,7 +152,8 @@ def ask(
 
     return {
         "question": question,
-        "answer": result["answer"],
+        "answer": answer,
+        "retrieval_status": status,
         "model": result["model"],
         "sources": sources,
         "prompt_tokens": result["prompt_tokens"],
@@ -150,11 +179,9 @@ def main():
     print("\nRetrieved sources:")
 
     for item in result["sources"]:
-        print(
-            f"{item['reference']} "
-            f"{item['document_id']} "
-            f"(Similarity: {item['similarity']:.4f})"
-        )
+        print(f"{item['reference']} {item['document_id']}")
+        if item["similarity"] is not None:
+            print(f"    Similarity: {item['similarity']:.4f}")
         print(f"    File: {item['source']['file']}")
         print(f"    Sheet: {item['source']['sheet']}")
 

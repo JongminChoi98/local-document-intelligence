@@ -4,7 +4,8 @@ from time import perf_counter
 from llm.ollama import generate_answer
 from llm.settings import GenerationSettings
 from rag.pipeline import ask
-from retrieval.hybrid import DOCUMENT_ID_PATTERN, normalize
+from retrieval.hybrid import normalize, requested_ids
+from vector_store.chroma import get_collection
 
 
 logger = logging.getLogger(__name__)
@@ -108,6 +109,20 @@ def rewrite_question(
     return rewritten
 
 
+def history_document_ids(history: list[dict], known_ids: list[str]) -> set[str]:
+    ids = set()
+    for message in history[-MAX_HISTORY_MESSAGES:]:
+        if message["role"] == "user":
+            text = message["content"][:MAX_MESSAGE_LENGTH]
+            ids.update(requested_ids(text, known_ids))
+        elif message["role"] == "assistant":
+            ids.update(
+                normalize(source["document_id"])
+                for source in message["result"].get("sources", [])
+            )
+    return ids
+
+
 def ask_conversation(
     question: str,
     history: list[dict],
@@ -124,10 +139,24 @@ def ask_conversation(
 
     rewrite_status = "success" if history else "not_needed"
 
+    # Read IDs only when a rewrite might introduce or lose a document reference.
+    known_ids = get_collection().get(include=[])["ids"] if history else []
+    explicit = requested_ids(question, known_ids)
+
     try:
         rewritten = rewrite_question(
             question, history, settings
         )
+
+        if history and rewritten != question:
+            rewritten_ids = requested_ids(rewritten, known_ids)
+            if explicit and rewritten_ids != explicit:
+                raise ValueError("Rewriting changed explicit document IDs.")
+            if not explicit and rewritten_ids:
+                # A follow-up may refer to a prior user request or a retrieved source.
+                # Free-form assistant prose alone is not evidence of a document ID.
+                if not set(rewritten_ids).issubset(history_document_ids(history, known_ids)):
+                    raise ValueError("Rewriting introduced an ungrounded document ID.")
 
     except Exception as error:
         logger.warning(
@@ -135,7 +164,7 @@ def ask_conversation(
             type(error).__name__,
         )
 
-        if DOCUMENT_ID_PATTERN.search(normalize(question)):
+        if explicit:
             rewritten = question
             rewrite_status = "fallback_original"
 

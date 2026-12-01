@@ -42,7 +42,7 @@ maintenance document template.
 ### Retrieval and Model Optimization
 
 - BM25 and advanced keyword retrieval
-- Relevance threshold evaluation and calibration
+- Improve evidence selection for neighboring faults and field paraphrases on fresh holdout records
 - Metadata filtering
 - Reranking
 - Quantitative retrieval evaluation

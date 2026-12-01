@@ -5,6 +5,15 @@ from embeddings.ollama import embed_text
 from vector_store.chroma import get_collection
 
 
+def source_reference(metadata: dict) -> dict:
+    return {
+        "file": metadata["source_file"],
+        "format": metadata["source_format"],
+        "sheet": metadata["source_sheet"],
+        "cells": json.loads(metadata["source_cells"]),
+    }
+
+
 def search_documents(
     query: str,
     top_k: int = 3,
@@ -44,12 +53,7 @@ def search_documents(
             "text": results["documents"][0][index],
             "distance": distance,
             "similarity": 1.0 - distance,
-            "source": {
-                "file": metadata["source_file"],
-                "format": metadata["source_format"],
-                "sheet": metadata["source_sheet"],
-                "cells": json.loads(metadata["source_cells"]),
-            },
+            "source": source_reference(metadata),
         })
 
     return documents

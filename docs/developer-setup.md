@@ -509,7 +509,9 @@ http://127.0.0.1:8501
 | Context Window | 16384 |
 | Temperature | 0.1 |
 | Max Output Tokens | 1024 |
-| Retrieval Top-K | 3 |
+| 일반 검색 후보 / 반환 | 6 / 기본 최대 3 |
+| 명시 번호 검색 | 최대 6건, 번호로 직접 조회 |
+| 관련성 선별 | 기본 로컬 Qwen, Thinking OFF, Temperature 0 |
 | Maximum Upload Size | 20MB per file |
 
 ### 13.2 Initial Application State

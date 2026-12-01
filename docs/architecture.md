@@ -25,40 +25,51 @@ This is not a fully atomic transaction.
 User Question
     -> Conversation History
     -> Query Rewriting
-    -> Query Embedding
-    -> Hybrid Retrieval
+    -> Exact ID lookup or semantic candidate retrieval
+    -> Validated records
     -> Context Construction
     -> Local LLM
     -> Answer and Retrieved Sources
 
 ## Hybrid Retrieval
 
-The retrieval module combines:
+For semantic questions the application embeds the query with BGE-M3, ranks
+records by dense similarity and keyword matches, and fuses the ranks with
+RRF (K = 60). For the default Top-3 request, the selector sees the text and
+IDs of the first six candidates. It runs the default local Qwen model with
+thinking disabled, temperature 0 and structured JSON output. Answer settings
+in the sidebar apply to rewriting and answer generation. Larger CLI Top-K
+requests classify up to that many candidates in batches of six.
 
-- Dense vector similarity search
-- Keyword matching
-- Reciprocal Rank Fusion
-- Exact document ID filtering
-- Minimum cosine similarity: 0.52
-- Maximum gap from the best similarity: 0.06
+The returned IDs must be unique and belong to the candidates. Accepted records
+keep their RRF order. An empty list skips answer generation. An invalid,
+truncated, oversized or unavailable classification yields a retry notice.
+The absence of a cosine threshold improves recall on synthetic field language.
+A record outside the candidate pool cannot be recovered by selection.
 
-Explicit matching document IDs bypass semantic thresholds.
-Missing IDs in the supported KAS and TEST-AS formats
-prevent unrelated records from being substituted.
+Explicit IDs take a separate path. The application reads the collection's IDs
+and looks up the requested records directly without embedding or classification.
+It recognizes KAS-######-<digits>, TEST-AS-<digits>, and registered literal IDs,
+using NFKC and case folding. Missing IDs in the two recognized formats, ambiguous
+matches and requests for more than six distinct IDs yield a notice. A comparison
+never substitutes another case for a missing record. Matched documents retain
+the user's order and do not have cosine scores.
 
-The thresholds were calibrated using a small synthetic dataset.
-Their generalization to production data remains unverified.
-
-When retrieval returns no documents,
-answer generation is skipped.
+For an explicit multi-document request, the application reserves response and
+template space using a conservative UTF-8 byte bound on the input. If the
+documents cannot fit as a group, it asks the user to split the request or increase
+the context window. A truncated answer or an incomplete set of source citations
+produces a notice with all retrieved sources. Citation coverage alone cannot
+establish factual accuracy.
 
 ## Query Rewrite Recovery
 
-- The first question bypasses query rewriting.
-- Failed rewriting can fall back to the original question
-  when it contains a supported explicit document ID.
-- Otherwise, the application requests clarification.
-- Empty and truncated rewrite responses are treated as failures.
+The first question bypasses rewriting. On follow-ups, the rewritten question
+must preserve the current question's explicit IDs in order. On a mismatch or
+rewrite failure the original explicit question is used. Without a current ID, a
+rewrite may use an ID from recent user messages or retrieved sources. An
+ungrounded ID, empty or truncated rewrite, or rewrite failure without an
+explicit ID requests clarification.
 
 Answer generation prompts instruct the model to preserve
 source uncertainty and technical terminology.

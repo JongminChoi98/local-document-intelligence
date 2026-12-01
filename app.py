@@ -147,7 +147,10 @@ def render_answer(result: dict, message_key: int):
                     key=f"answer_{message_key}_{item['reference']}",
                 )
                 st.text(f"시트: {item['source']['sheet']}")
-                st.text(f"유사도: {item['similarity']:.4f}")
+                if item.get("similarity") is None:
+                    st.text("문서번호 정확 일치")
+                else:
+                    st.text(f"유사도: {item['similarity']:.4f}")
                 st.divider()
 
     if result.get("rewrite_status") == "fallback_original":
