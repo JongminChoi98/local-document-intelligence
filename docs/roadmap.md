@@ -34,10 +34,11 @@ maintenance document template.
 
 The single-user v0.1.1 release target requires correct explicit-ID lookup,
 verified citations, conservative part counts, and distinct failure and partial
-result messages. Final validation found a double count when D20 lists both an
-issued quantity and the quantity actually consumed. The release gate requires
-a correct verified used count or a clear abstention on that case, with regression
-coverage for simple totals and incomplete quantities.
+result messages. Keep the mixed-quantity regression alongside the normal
+quantity checks. A D20 cell listing five washers issued and two used must
+yield the original entry with a reason for withholding its count. Release
+registration still requires review of the focused regression results and
+separate approval for the version and tag.
 
 Similar-case search can miss relevant records or select a neighboring fault.
 Its candidate and return limits remain visible to users. Establish operational

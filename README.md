@@ -25,10 +25,14 @@ limit cuts the selection, the answer lists the omitted IDs separately from its
 citations. A failed source check identifies the affected ID and reason. Partial
 answers use the verified originals.
 
-**Known quantity issue.** A D20 cell can contain both parts issued and parts
-consumed. The current parser can double-count them (for example, five washers
-issued and two used can be reported as seven used). Such records require manual
-verification. This defect blocks registration of the release target.
+For a parts count, use a recognized part name and an explicit count in D20,
+for example `12V LED 모듈 2개`. A missing quantity stays unknown. The app
+withholds the entire cell if an item has an unrecognized name, a part is
+repeated, or the entry includes business labels such as
+`불출: 평와셔 5개; 실제 사용: 평와셔 2개`. It displays the original cell and
+the reason. Other verified records may contribute to a clearly labelled
+subtotal. Inventory reconciliation and whole-fleet consumption analysis are outside
+the supported scope.
 
 Corpus-wide statistics, general-purpose document processing, PDF retrieval,
 OCR, authentication and multi-user operation are future work. PDF text extraction

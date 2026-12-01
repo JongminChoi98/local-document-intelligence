@@ -112,11 +112,7 @@ def ask(
             if required and retrieval.status == "exact":
                 reason += "\n\n검증된 요청 필드:\n\n" + render_lookup(documents, records, required)
             return finish(reason, "calculation_notice", "calculation_limit")
-        answer = render_quantities(documents, records, partial=bool(failures))
-        return finish(
-            answer + "\n\n불출량과 실제 사용량이 함께 적힌 경우 중복 합산될 수 있습니다. 원본 D20에서 사용량을 확인해 주세요.",
-            "part_quantities",
-        )
+        return finish(render_quantities(documents, records, partial=bool(failures)), "part_quantities")
 
     direct = lookup_fields(current, matches) if retrieval.status == "exact" else []
     if direct:

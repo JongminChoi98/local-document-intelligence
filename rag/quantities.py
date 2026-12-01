@@ -1,7 +1,6 @@
 """Sum only unambiguous, explicitly counted items from verified service_parts fields."""
 from collections import Counter
 import re
-import unicodedata
 
 from rag.evidence import literal_value, mask_ids
 
@@ -23,22 +22,30 @@ _REQUEST_TOKEN = re.compile(
     r"와|과|및|하고|에|했나요|했어|됐어|야|인가요|이야|[,.?!·/])"
 )
 _MISSING_NOTE = re.compile(r"(?:수량이없는|수량이미기록인)문서(?:는|도)?따로(?:적어|알려)(?:줘|주세요)[.!?]*$")
-_COUNT = re.compile(
-    r"(?P<part>.+?)(?:\s+:?\s*|:\s*)(?P<n>[0-9]{1,9})\s*"
-    r"(?P<unit>개|EA|롤|세트|SET|장|쌍)\Z", re.IGNORECASE
+# D20 has no structured item or transaction fields. Only these full item names
+# are eligible for a total. Unknown descriptions remain available as quotations.
+_PART_NAMES = (
+    "평와셔", "와셔", "볼트", "너트", "패킹", "클립", "핀", "고정핀", "걸림 핀",
+    "나사", "고정 나사", "스프링", "부시", "베어링", "브래킷", "벨트", "필터",
+    "램프", "LED 모듈", "릴레이", "미니 릴레이", "전력 릴레이", "퓨즈", "배터리",
+    "전선", "배선", "하니스", "케이블", "동축 케이블", "케이블 타이", "단자",
+    "커넥터", "압착 슬리브", "방수 슬리브", "열수축 튜브", "절연 테이프",
+    "저항", "저항기", "구동 기판", "스위치", "도어 스위치", "센서", "온도 센서",
+    "스피커", "에어 피팅", "실런트",
 )
-_NESTED_COUNT = re.compile(r"[0-9]\s*(?:개|ea|롤|세트|set|장|쌍|박스|팩|통|봉|병)", re.IGNORECASE)
-# A later clause can qualify an earlier amount in the same cell.
-_QUALIFIED_CELL = re.compile(
-    r"예정|예비|반납|반품|잔량|그\s*중|중에서|포함|제외|재고|미사용|미확정|요청|예상|"
-    r"필요량|필요\s*수량|청구|추정|대신|소계|합계|총계|"
-    r"(?:^|[\s;,，；])(?:총합?|합|계)(?:\s*수량)?\s*[:：]?\s*[0-9]|"
-    r"(?:사용|작업|교체|정비|장착|출고|입고)\s*(?:전후|전|후)(?=[\s:：,;0-9]|$)|"
-    r"(?:차량|장비|작업|세트|박스|묶음|개|대|회|명|일|시간|미터|[a-z]+)\s*당",
-    re.IGNORECASE,
+# Preserve distinct count units. A technical specification can describe an item
+# on either side of its name but cannot occupy the terminal count slot.
+_NAME = "|".join(re.escape(name).replace(r"\ ", " *") for name in _PART_NAMES)
+_DECIMAL = r"[0-9]+(?:\.[0-9]+)?"
+_SPEC = rf"(?:M{_DECIMAL}(?:[x×]{_DECIMAL})?|{_DECIMAL} *(?:mV|V|mA|A|Ah|kW|W|mm|cm|m|mL|L|옴|Ω))"
+_ITEM = re.compile(
+    rf"(?:{_SPEC} )*(?P<name>{_NAME})(?: {_SPEC})*"
+    r"(?:(?: +| *: *)(?P<number>[0-9]{1,9}) *(?P<unit>개|EA|롤|세트|SET|장|쌍))?",
+    re.IGNORECASE | re.ASCII,
 )
-_AMBIGUOUS_ITEM = re.compile(r"[~*/+=→]|(?:\d|\s)[-–×x]\s+\d|내지|또는|포장|입수|구성|세트당|개당|박스당|"
-    r"묶음당|이상|이하|최대|최소|미만|각각|(?:^|\s)(?:약|각)\s*\d")
+# Fold full-width ASCII without turning superscripts or circled numbers into counts.
+_WIDTH = str.maketrans({c + 0xFEE0: c for c in range(33, 127)})
+_SEPARATOR = re.compile(r"[\n;；]|(?<!\d)[,，]|[,，](?!\d)")
 _NO_PARTS = {"없음", "사용 없음", "사용 부품 없음", "부품 사용 없음", "부품 없음", "미사용"}
 
 
@@ -60,18 +67,26 @@ def calculation_kind(question: str, documents: list[dict]) -> str | None:
     return "unsupported"
 
 
-def _count_item(item: str) -> tuple[int, str] | None:
-    text = unicodedata.normalize("NFKC", item).strip()
-    match = _COUNT.fullmatch(text)
-    if not match or _AMBIGUOUS_ITEM.search(text):
-        return None
-    name = match["part"]
-    if name.rstrip().endswith(("-", "–", ".", "×", "*")) or name.strip(" :") in {"총", "수량", "부품", "소요 수량"}:
-        return None
-    if _NESTED_COUNT.search(name) or not re.search(r"[가-힣]|[a-zA-Z]{2}", name):
-        return None
-    unit = match["unit"].upper()
-    return int(match["n"]), unit
+def _read_parts(value: str) -> tuple[list[tuple[str, re.Match[str]]], str]:
+    """Validate the complete cell before any of its counts can be accumulated."""
+    entries = []
+    names = set()
+    for raw in _SEPARATOR.split(value):
+        raw = raw.strip()
+        if not raw:
+            continue
+        text = " ".join(raw.translate(_WIDTH).split())
+        match = _ITEM.fullmatch(text)
+        if match is None:
+            return [], "업무 구분이나 미지원 표기가 있어 단순 사용 부품 목록으로 확인할 수 없습니다."
+        name = match["name"].replace(" ", "").casefold()
+        if name in names:
+            return [], "같은 품목명이 반복되어 독립적인 사용 수량인지 확인할 수 없습니다."
+        names.add(name)
+        entries.append((raw, match))
+    if not entries:
+        return [], "품목명을 확인할 수 없습니다."
+    return entries, ""
 
 
 def render_quantities(documents: list[dict], records: list[dict], *, partial: bool) -> str:
@@ -88,18 +103,18 @@ def render_quantities(documents: list[dict], records: list[dict], *, partial: bo
         if value in _NO_PARTS:
             lines.append(f"- {literal_value(value)}")
             continue
-        # Do not split a numeric thousands separator or interpret packaging,
-        # planned/returned quantities, or arithmetic expressions as consumption.
-        qualified = _QUALIFIED_CELL.search(value)
-        items = [value] if qualified else re.split(r"[\n;；]|(?<!\d)[,，]|[,，](?!\d)", value)
-        entries = [item.strip() for item in items if item.strip()] or [value]
-        for item in entries:
-            count = None if qualified else _count_item(item)
-            if count is None:
+        entries, reason = _read_parts(value)
+        if reason:
+            lines.append(f"- 조치 부품 원문: {literal_value(value)}")
+            lines.append(f"- 계산 보류 · {reason} 이 문서의 D20 전체를 합산에서 제외했습니다.")
+            incomplete = True
+            continue
+        for item, match in entries:
+            if match["number"] is None:
                 lines.append(f"- {literal_value(item)} · 수량 미확인")
                 incomplete = True
             else:
-                number, unit = count
+                number, unit = int(match["number"]), match["unit"].upper()
                 lines.append(f"- {literal_value(item)} · 명시 수량 {number}{unit}")
                 totals[unit] += number
 

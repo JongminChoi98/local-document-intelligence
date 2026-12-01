@@ -108,24 +108,30 @@ of the literal operation term and show the action and parts entries.
 
 ## Parts quantities
 
-A count requires a group of explicit document IDs in the current question.
-The app parses the free-text service parts cell (D20) of each verified record.
-It recognizes a named item ending in a non-negative integer of up to nine
-digits and a supported count unit (`개`, `EA`, `롤`, `세트`, `SET`, `장`, `쌍`).
-Newlines, semicolons and list commas can separate items. Units have their own
-totals; English unit labels are case-insensitive. A missing quantity remains
-unknown. Explicit zero and a statement that no parts were used retain their
-original meaning.
+A count requires explicit document IDs in the current question and a matching
+original workbook for each record used. Python reads the service parts cell
+(D20) as a flat list. Each item must match a supported part name (including
+multi-word names), optionally with a recognized voltage, current, length or
+thread specification. The maintained list of names and specification forms is
+in [the quantity parser](../rag/quantities.py).
 
-Voltage, dimensions and length alone supply no item count. Ambiguous ranges,
-package rates, inventory, returns or summary lines can make an item or cell
-unusable. With an unknown item or an unverified document, the response shows
-only confirmed subtotals. A request for a specific subset, an average, or a
-collection-wide statistic receives a scope or capability notice. The answer
-model never supplies a numerical aggregate. Some free-text labels can still
-cause a deterministic overcount. In particular, a single D20 cell with issued
-and consumed counts needs manual verification. See the release gate in
-[the roadmap](roadmap.md).
+A count is a non-negative integer of up to nine digits followed by a supported
+unit (`개`, `EA`, `롤`, `세트`, `SET`, `장`, `쌍`). English unit labels are
+case-insensitive. Examples include `12V LED 모듈 2개` and `볼트: 4개`.
+Newlines, semicolons and list commas can separate items. A recognized part
+with no count, or only a length, remains an unknown quantity. Other clear
+items in the same simple list can contribute to a subtotal.
+
+Part names are compared after normalizing spacing and letter case. If the
+same recognized part name occurs twice in one cell, even with different
+specifications, the whole cell is withheld. Unrecognized names, role labels,
+summary lines and other unsupported structures also withhold the whole cell.
+For example, `불출: 평와셔 5개; 실제 사용: 평와셔 2개` combines two stages of
+one transaction. The answer quotes the cell and explains the hold. If other
+verified documents contain clear counts, it shows their subtotals by unit
+and identifies the missing scope. An exact total requires a complete count
+in a common unit. Inventory reconciliation, filtered statistics, averages
+and collection-wide consumption are outside this calculation's scope.
 
 ## Query Rewrite Recovery
 
