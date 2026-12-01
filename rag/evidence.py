@@ -1,7 +1,9 @@
-"""Return document-scoped field values from the same record that was indexed."""
+"""Verify the indexed record against its workbook and quote its normalized fields."""
+from dataclasses import dataclass
 import json
-import re
 import logging
+from pathlib import PureWindowsPath
+import re
 
 from embeddings.serializer import FIELD_LABELS, serialize_record
 from parsers.excel import parse_excel
@@ -12,50 +14,127 @@ from vector_store.source_files import get_source_file
 
 logger = logging.getLogger(__name__)
 
+VERIFICATION_REASONS = {
+    "missing_file": "등록 경로에서 원본 Excel 파일을 찾을 수 없습니다.",
+    "filename_only": "등록된 파일명으로 원본을 찾을 수 없습니다. CLI 색인 등록은 원본 Excel을 복사하지 않습니다.",
+    "invalid_reference": "원본 파일 또는 시트 참조를 허용된 경로에서 확인할 수 없습니다.",
+    "unreadable": "원본 파일을 열 수 없습니다.",
+    "parse_failed": "원본 Excel의 시트 또는 정비 일지 양식을 읽을 수 없습니다.",
+    "id_mismatch": "원본의 문서번호가 색인의 문서번호와 다릅니다.",
+    "content_mismatch": "원본의 정규화 내용이 색인 본문과 다릅니다.",
+}
 
-def verified_fields(document: dict) -> dict[str, str] | None:
+
+@dataclass(frozen=True)
+class SourceCheck:
+    status: str
+    fields: dict[str, str] | None = None
+
+
+def verify_source(document: dict) -> SourceCheck:
+    source = document.get("source")
+    if not isinstance(source, dict):
+        return SourceCheck("invalid_reference")
+    filename = source.get("file")
+    if not isinstance(filename, str) or not filename or not source.get("sheet"):
+        return SourceCheck("invalid_reference")
+    reference = PureWindowsPath(filename)
+    if reference.anchor or ".." in reference.parts:
+        return SourceCheck("invalid_reference")
     try:
-        source = document["source"]
-        path = get_source_file(source["file"])
-        record = normalize_excel(parse_excel(path, source["sheet"]))
-        if record["document_id"] != document["document_id"] or serialize_record(record) != document["text"]:
-            return None
-    except Exception as error:
-        # A missing or unreadable optional original must not invalidate an existing index.
-        logger.info("Original workbook unavailable (%s).", type(error).__name__)
-        return None
+        path = get_source_file(filename)
+    except FileNotFoundError:
+        return SourceCheck("filename_only" if len(reference.parts) == 1 else "missing_file")
+    except (ValueError, RuntimeError):
+        return SourceCheck("invalid_reference")
+    except OSError:
+        return SourceCheck("unreadable")
 
-    return {
+    try:
+        record = normalize_excel(parse_excel(path, source["sheet"]))
+    except FileNotFoundError:
+        return SourceCheck("missing_file")
+    except PermissionError:
+        return SourceCheck("unreadable")
+    except Exception as error:
+        # Workbook parsers can raise different exceptions for broken XML, ZIPs and layouts.
+        logger.info("Original workbook could not be parsed (%s).", type(error).__name__)
+        return SourceCheck("parse_failed")
+
+    if record["document_id"] != document["document_id"]:
+        return SourceCheck("id_mismatch")
+    if serialize_record(record) != document["text"]:
+        return SourceCheck("content_mismatch")
+    fields = {
         field: str(record[field]).strip()
         for field in FIELD_LABELS
         if field != "document_id" and record.get(field) is not None and str(record[field]).strip()
     }
+    return SourceCheck("verified", fields)
 
 
-# Only an explicit ID plus a plain list of field names/formatting instructions
-# can skip intent interpretation. Conditions, negation and questions about proof
-# go through the evidence selection path.
-LOOKUP_FIELDS = {
-    "발생 원인": "cause", "원인": "cause",
-    "조치 내용": "repair_action", "수리 방법": "repair_action", "조치": "repair_action",
-    "사용 부품": "service_parts", "조치 부품": "service_parts", "부품": "service_parts",
+def verified_fields(document: dict) -> dict[str, str] | None:
+    """Compatibility for callers that only consume verified field values."""
+    return verify_source(document).fields
+
+
+FIELD_ALIASES = {
+    **{label.replace(" ", ""): (field,) for field, label in FIELD_LABELS.items() if field != "document_id"},
+    "증상": ("reported_symptom", "observed_symptom"),
+    "고객접수내용": ("reported_symptom",), "접수증상": ("reported_symptom",),
+    "현장확인내용": ("observed_symptom",), "현장증상": ("observed_symptom",),
+    "발생원인": ("cause",), "고장원인": ("cause",), "원인": ("cause",),
+    "조치내용": ("repair_action",), "실제조치": ("repair_action",),
+    "수리방법": ("repair_action",), "수리내역": ("repair_action",),
+    "조치방법": ("repair_action",), "작업내용": ("repair_action",), "조치": ("repair_action",),
+    "사용부품": ("service_parts",), "사용한부품": ("service_parts",),
+    "소요부품": ("service_parts",), "조치부품": ("service_parts",), "부품": ("service_parts",),
 }
-FIELD_NAME = "|".join(map(re.escape, sorted(LOOKUP_FIELDS, key=len, reverse=True)))
-PLAIN_LOOKUP = re.compile(
-    rf"(?:{FIELD_NAME})(?:(?:과|와|및|하고|,|·|/|\s)+\s*(?:{FIELD_NAME}))*"
-    r"(?:은|는|을|를)?\s*(?:(?:문서별로|각각|서로|간단히|원문대로)\s*)*"
-    r"(?:(?:비교|요약|정리|알려)\s*(?:해|해줘|줘|주세요|해\s*주세요)?)?[?.!\s]*"
+_FIELD = "(?:" + "|".join(sorted(FIELD_ALIASES, key=len, reverse=True)) + ")"
+_FIELD_LIST = rf"(?P<names>{_FIELD}(?:(?:과|와|및|하고|랑|,|·|/)(?:그|실제)?{_FIELD})*)"
+_REQUEST_END = (
+    r"(?:은|는|이|가|을|를|도|만)?(?:문서별로|각각|서로|함께|같이|모두|원문대로|간단히)*"
+    r"(?:비교|요약|정리|설명|알려|보여|적어|써|뭐|무엇)?"
+    r"(?:해|해줘|해주라|해주세요|줘|주세요|야|인가요|이야|였어)?[?.!]*"
 )
+_FIELD_REQUEST = re.compile(_FIELD_LIST + _REQUEST_END + r"(?=$|[?!.]|주고|하고|해주고)")
+_WORK_TERM = re.compile(r"교체|교환|수리|보수|점검|재체결|설치|세척|청소|윤활")
+
+
+def queried_work(question: str) -> list[str]:
+    """For requests to confirm work, distinguish its literal mention from proof of performance."""
+    if not re.search(r"명시|여부|근거|맞[아나]|기록(?:돼|되|되어|됐|했)|(?:했|됐|했었)(?:어|나|다고|는지)", question):
+        return []
+    return list(dict.fromkeys(_WORK_TERM.findall(question)))
+
+
+def mask_ids(question: str, documents: list[dict], replacement: str = " ") -> str:
+    text = normalize(question)
+    ids = sorted({normalize(doc["document_id"]) for doc in documents}, key=len, reverse=True)
+    if ids:
+        names = "|".join(map(re.escape, ids))
+        text = re.sub(rf"(?<![a-z0-9-])(?:{names})(?![a-z0-9-])", replacement, text)
+    return text
+
+
+def requested_fields(question: str, documents: list[dict], *, plain: bool = False) -> list[str]:
+    """Match the requested field list. A symptom in a search predicate is not a request."""
+    text = "".join(mask_ids(question, documents).split())
+    if plain:
+        text = re.sub(r"^(?:[,·/]|의|에서|와|과|및)+", "", text)
+        match = _FIELD_REQUEST.fullmatch(text)
+        matches = [match] if match else []
+    else:
+        matches = _FIELD_REQUEST.finditer(text)
+    fields = []
+    for match in matches:
+        for name in re.findall(_FIELD, match["names"]):
+            fields.extend(FIELD_ALIASES[name])
+    return list(dict.fromkeys(fields))
 
 
 def lookup_fields(question: str, documents: list[dict]) -> list[str]:
-    text = normalize(question)
-    for document in documents:
-        text = text.replace(normalize(document["document_id"]), "")
-    text = re.sub(r"^(?:[\s,·/]|의|에서|와|과|및)+", "", text)
-    if not PLAIN_LOOKUP.fullmatch(text):
-        return []
-    return list(dict.fromkeys(LOOKUP_FIELDS[name] for name in re.findall(FIELD_NAME, text)))
+    return requested_fields(question, documents, plain=True)
 
 
 FIELD_PROMPT = """정비 일지에서 질문의 조건과 요청 항목을 확인한다. 문서마다 독립적으로 판정한다.
@@ -74,11 +153,12 @@ def field_request(question: str, documents: list[dict], records: list[dict]) -> 
         payload[key] = {"document_id": document["document_id"], "fields": {
             field: [FIELD_LABELS[field], value] for field, value in record.items()
         }}
+        items = {"type": "string", "enum": list(record)} if record else {"type": "string"}
         properties[key] = {
             "type": "object", "additionalProperties": False,
             "properties": {
                 "supported": {"type": "boolean"},
-                "fields": {"type": "array", "items": {"type": "string", "enum": list(record)},
+                "fields": {"type": "array", "items": items,
                            "uniqueItems": True, "maxItems": len(record)},
             },
             "required": ["supported", "fields"],
@@ -103,7 +183,13 @@ def literal_value(value: str) -> str:
     return f"{fence} {value} {fence}"
 
 
-def render_fields(documents: list[dict], records: list[dict], choices: dict) -> str:
+def render_fields(
+    documents: list[dict],
+    records: list[dict],
+    choices: dict,
+    required_fields: tuple[str, ...] | list[str] = (),
+    work_terms: tuple[str, ...] | list[str] = (),
+) -> str:
     if not isinstance(choices, dict) or set(choices) != {str(i) for i in range(1, len(records) + 1)}:
         raise ValueError("Incomplete document references.")
     sections = []
@@ -122,7 +208,22 @@ def render_fields(documents: list[dict], records: list[dict], choices: dict) -> 
         lines = [f"[{i}] {literal_value(document['document_id'])}"]
         if not supported:
             lines.append("질문에서 요구한 내용을 이 문서의 기록만으로 확인하기 어렵습니다.")
-        for field in fields:
-            lines.append(f"- {FIELD_LABELS[field]}: {literal_value(record[field])}")
+        if work_terms:
+            action = record.get("repair_action", "")
+            absent = [term for term in work_terms if term not in action]
+            if absent:
+                lines.append("조치 내용에서 " + ", ".join(map(literal_value, absent))
+                             + " 표기를 확인할 수 없습니다. 사용 부품만으로 수행 여부를 단정할 수 없습니다.")
+        for field in dict.fromkeys([*required_fields, *fields]):
+            value = literal_value(record[field]) if field in record else "미기록"
+            lines.append(f"- {FIELD_LABELS[field]}: {value}")
         sections.append("\n".join(lines))
     return "\n\n".join(sections)
+
+
+def render_lookup(documents: list[dict], records: list[dict], fields: list[str]) -> str:
+    choices = {}
+    for i, record in enumerate(records, 1):
+        present = [name for name in fields if name in record]
+        choices[str(i)] = {"supported": bool(present), "fields": present}
+    return render_fields(documents, records, choices, fields)

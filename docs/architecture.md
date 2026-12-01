@@ -26,8 +26,8 @@ User Question
     -> Conversation History
     -> Query Rewriting
     -> Exact ID lookup or semantic candidate retrieval
-    -> Validated records
-    -> Direct field lookup, model-selected field evidence or narrative generation
+    -> Per-document Excel verification
+    -> Direct lookup, model-selected fields or Python parts-count subtotals
     -> Answer and Retrieved Sources
 
 ## Hybrid Retrieval
@@ -54,30 +54,52 @@ matches and requests for more than six distinct IDs yield a notice. A comparison
 never substitutes another case for a missing record. Matched documents retain
 the user's order and do not have cosine scores.
 
-For an explicit multi-document request, the application reserves response and
-template space using a conservative UTF-8 byte bound on the input. If the
-documents cannot fit as a group, it asks the user to split the request or increase
-the context window. The answer path checks the input size before model calls, including requests
-with a single record. Structured responses must account for every document.
-Invalid output yields a notice with the retrieved sources. Narrative comparisons
-also check citation coverage and generation length.
+Model-based field selection reserves space for the template and completion
+using a conservative UTF-8 byte bound. Large requests receive a context-limit
+notice. Direct lookups and counts operate on validated fields in Python.
 
 ## Answer evidence
 
-For factual questions, the app reads each retrieved record's original Excel
-through the existing source-path checks and parser. Both the document ID and
-the reserialized normalized record must match the indexed text. This requires
-no database migration. Plain explicit-ID requests for named fields can render
-the values directly. Other factual requests make one answer-model call to
-select fields and indicate whether each record supports the question. The
-renderer validates each document key and field selection, and quotes original
-values under their own labels. A parts entry cannot create a new action in this
-rendering path. A model can still choose the wrong field or misjudge support.
+For each retrieved document, the app resolves its Excel reference within the
+allowed input directory, parses and normalizes the workbook, then checks both
+the document ID and the serialized record against the indexed text. A missing
+file, unusable reference, parse failure, wrong ID or content mismatch has a
+separate verification outcome. CLI ingestion stores the supplied reference;
+a basename can be verified when the matching workbook is in the input root.
 
-Recognized aggregate or synthesis requests, as well as missing, unreadable or
-mismatched originals, use the existing narrative path with the indexed text.
-Its prompt distinguishes cause, action and parts; the generated prose still
-requires factual review. Large workbooks add local read cost on factual requests.
+Only verified records enter the answer prompt, source list and calculation.
+If some checks fail, the answer names the verified scope and lists the excluded
+IDs and reasons. If all fail, it reports that records were retrieved but their
+originals could not be verified. The answer payload preserves the per-document
+outcomes in `source_verification`. Verification occurs when answering a new
+question. Reopening a saved reply displays its stored result.
+
+A plain explicit-ID field request returns the recorded values directly. For
+other factual requests, the answer model selects field keys for each verified
+record. The renderer also includes the fields it recognizes in the user's
+original request and labels empty requested fields as missing. A request for
+symptoms covers both the customer report and the on-site observation.
+Qualitative comparisons show document-scoped evidence. When someone asks
+whether a particular operation was recorded, the app can report the absence
+of the literal operation term and show the action and parts entries.
+
+## Parts quantities
+
+A count requires a group of explicit document IDs in the current question.
+The app parses the free-text service parts cell (D20) of each verified record.
+It recognizes a named item ending in a non-negative integer of up to nine
+digits and a supported count unit (`개`, `EA`, `롤`, `세트`, `SET`, `장`, `쌍`).
+Newlines, semicolons and list commas can separate items. Units have their own
+totals; English unit labels are case-insensitive. A missing quantity remains
+unknown. Explicit zero and a statement that no parts were used retain their
+original meaning.
+
+Voltage, dimensions and length alone supply no item count. Ambiguous ranges,
+package rates, inventory, returns or summary lines can make an item or cell
+unusable. With an unknown item or an unverified document, the response shows
+only confirmed subtotals. A request for a specific subset, an average, or a
+collection-wide statistic receives a scope or capability notice. The answer
+model never supplies a numerical aggregate.
 
 ## Query Rewrite Recovery
 
@@ -88,9 +110,8 @@ rewrite may use an ID from recent user messages or retrieved sources. An
 ungrounded ID, empty or truncated rewrite, or rewrite failure without an
 explicit ID requests clarification.
 
-Answer generation prompts instruct the model to preserve
-source uncertainty and technical terminology.
-This does not guarantee factual accuracy.
+The field renderer quotes the recorded text, including uncertainty markers,
+technical terms and specifications. Relevance and field selection still require review.
 
 The current implementation targets small local datasets.
 

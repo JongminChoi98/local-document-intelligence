@@ -95,7 +95,8 @@ Developer documentation added after that tag is maintained on main.
 - Persistent ChromaDB vector storage
 - Semantic and hybrid search with RRF
 - Direct document ID lookup and local Qwen selection of relevant candidate records
-- Factual answers quote document-specific Excel fields. Simple explicit field lookups can skip answer generation.
+- Answers cite fields from Excel records whose document ID and normalized text match the index. Partial results identify each excluded document and the reason.
+- Parts-count queries with explicit document IDs use Python to total supported integer quantities by unit. Missing quantities are reported separately.
 - Conversational RAG with query rewriting and safe fallback
 - Single and batch Excel document uploads
 - Compensating cleanup for failed ingestion

@@ -188,7 +188,7 @@ def ask_conversation(
 
     rewrite_seconds = perf_counter() - started
 
-    result = ask(rewritten, top_k=top_k, settings=settings)
+    result = ask(rewritten, top_k=top_k, settings=settings, original_question=question)
     result["rewrite_status"] = rewrite_status
 
     result["question"] = question
