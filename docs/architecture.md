@@ -32,19 +32,37 @@ User Question
 
 ## Hybrid Retrieval
 
-For semantic questions the application embeds the query with BGE-M3, ranks
-records by dense similarity and keyword matches, and fuses the ranks with
-RRF (K = 60). For the default Top-3 request, the selector sees the text and
-IDs of the first six candidates. It runs the default local Qwen model with
-thinking disabled, temperature 0 and structured JSON output. Answer settings
-in the sidebar apply to rewriting and answer generation. Larger CLI Top-K
-requests classify up to that many candidates in batches of six.
+Semantic retrieval ranks the local collection with dense similarity, keyword
+matches and RRF (K = 60). Single-case questions present the first six records
+to the Qwen selector and return up to three by default. For a multi-case
+question the default is 6 candidates and up to 3 returned records. The
+comparison window is classified in one call. The model, relevance prompt and
+schema rules are shared with the single-case path.
 
-The returned IDs must be unique and belong to the candidates. Accepted records
-keep their RRF order. An empty list skips answer generation. An invalid,
-truncated, oversized or unavailable classification yields a retry notice.
-The absence of a cosine threshold improves recall on synthetic field language.
-A record outside the candidate pool cannot be recovered by selection.
+A local rule looks for explicit plural record or vehicle cues in the current
+user question, such as ‘두 사례’, ‘여러 차량’, or ‘기록별’. Comparing symptoms
+and action within one case uses the ordinary budget. A follow-up uses the
+current wording for the budget and the rewritten question for ranking.
+An implicit request can therefore retain the single-case budget. Exact IDs
+take precedence. An explicit semantic Top-K overrides the automatic default
+up to six for a recognized comparison (for example `--top-k 6`). Larger
+single-case CLI Top-K values continue to use batches of six.
+
+Selected records keep RRF order. The answer payload records candidate, selected
+and returned counts in `retrieval_coverage` for completed semantic selections.
+When the cap excludes selected records, the answer displays their count and
+IDs. The `omitted_ids` list is separate from verified `sources`. An exact-ID follow-up
+can retrieve them in the user's order.
+Comparison scope refers to the examined candidate pool. Per-document source
+verification runs on returned records and reports its own exclusions. If both
+limits apply, both notices are shown.
+
+The selector checks the entire batch against its context budget before calling
+the model. An oversized candidate batch returns a scope-narrowing notice.
+A valid empty selection skips answer generation. Invalid output or an
+unavailable classifier yields a separate retry notice. The answer's field
+model independently checks the verified input and stops if that context is
+too large. None of these failure paths claims a complete comparison.
 
 Explicit IDs take a separate path. The application reads the collection's IDs
 and looks up the requested records directly without embedding or classification.

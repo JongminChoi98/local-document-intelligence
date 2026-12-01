@@ -4,7 +4,7 @@ import logging
 import re
 import unicodedata
 
-from retrieval.relevance import SelectionError, select_relevant
+from retrieval.relevance import SelectionContextLimit, SelectionError, select_relevant
 from retrieval.search import search_documents, source_reference
 from vector_store.chroma import get_collection
 
@@ -14,6 +14,18 @@ logger = logging.getLogger(__name__)
 RRF_K = 60
 CANDIDATE_COUNT = 6
 MAX_EXPLICIT_DOCUMENTS = 6
+MAX_COMPARISON_RESULTS = MAX_EXPLICIT_DOCUMENTS
+
+# Compare records only on a plural record/vehicle cue. A request to compare
+# symptoms and work within one record keeps the normal single-case budget.
+_CASE = r"(?:정비\s*)?(?:사례|차량|기록|문서|건(?=$|\s|[을은이의과만에서]))"
+_NUMBER = r"(?:두|세|네|다섯|여섯|일곱|여덟|아홉|열|[2-9]|[1-9][0-9]+)"
+_MULTIPLE_CASES = re.compile(
+    rf"(?:여러|복수(?:의)?|모든|각각의|{_NUMBER})\s*{_CASE}"
+    rf"|(?:사례|차량|기록|문서)(?:별|들)|(?:^|\s)각\s*{_CASE}"
+    rf"|{_NUMBER}\s*대(?:의)?\s*차량"
+)
+_ONE_ONLY = re.compile(r"(?:한|1)\s*(?:건|개|대|사례|차량|기록|문서)만|하나만")
 
 DOCUMENT_ID_PATTERN = re.compile(
     r"(?<![a-z0-9-])"
@@ -79,6 +91,35 @@ class RetrievalResult:
     documents: list[dict]
     status: str
     notice: str = ""
+    candidate_count: int = 0
+    comparison: bool = False
+    omitted_ids: tuple[str, ...] = ()
+
+    @property
+    def selected_count(self) -> int | None:
+        if not self.candidate_count or self.notice:
+            return None
+        return len(self.documents) + len(self.omitted_ids)
+
+    @property
+    def scope_note(self) -> str:
+        if not self.candidate_count or not self.documents:
+            return ""
+        returned = len(self.documents)
+        if self.omitted_ids:
+            return (
+                f"부분 검색 결과입니다. 검색 후보 {self.candidate_count}건 중 {self.selected_count}건을 선별했고, "
+                f"반환 한도에 따라 {returned}건을 답변 대상으로 전달했습니다. "
+                f"제외된 {len(self.omitted_ids)}건은 문서번호로 조회할 수 있습니다."
+            )
+        if self.comparison:
+            return f"비교 범위는 검색 후보 {self.candidate_count}건에서 선별된 {returned}건입니다."
+        return ""
+
+
+def requests_multiple_cases(question: str) -> bool:
+    text = normalize(question)
+    return not _ONE_ONLY.search(text) and bool(_MULTIPLE_CASES.search(text))
 
 
 def retrieve_exact(collection, requested: list[str], known_ids: list[str]) -> RetrievalResult:
@@ -178,7 +219,12 @@ def rank_candidates(query: str, count: int) -> list[dict]:
     return documents
 
 
-def retrieve_hybrid(query: str, top_k: int = 3) -> RetrievalResult:
+def retrieve_hybrid(
+    query: str,
+    top_k: int = 3,
+    *,
+    intent_query: str | None = None,
+) -> RetrievalResult:
     if not query.strip():
         raise ValueError("Query must not be empty.")
     if top_k < 1:
@@ -193,20 +239,36 @@ def retrieve_hybrid(query: str, top_k: int = 3) -> RetrievalResult:
         return RetrievalResult([], "no_match")
 
     ranked = rank_candidates(query, len(known_ids))
-    # Bound each classification call even for CLI callers requesting more than six.
-    window = ranked[:max(CANDIDATE_COUNT, top_k)]
+    comparison = requests_multiple_cases(query if intent_query is None else intent_query)
+    limit = min(top_k, MAX_COMPARISON_RESULTS) if comparison else top_k
+    window = ranked[:max(CANDIDATE_COUNT, limit)]
     selected = []
     try:
         for offset in range(0, len(window), CANDIDATE_COUNT):
             selected.extend(select_relevant(query, window[offset:offset + CANDIDATE_COUNT]))
+    except SelectionContextLimit:
+        return RetrievalResult(
+            [], "selection_context_limit",
+            "검색 후보 원문이 관련성 선별 컨텍스트 한도를 초과했습니다. "
+            "질문을 좁히거나 문서번호를 지정해 주세요.",
+            candidate_count=len(window), comparison=comparison,
+        )
     except SelectionError as error:
         logger.warning("Document selection failed: %s", error)
         return RetrievalResult(
             [], "selection_unavailable",
             "검색 후보의 관련성을 확인하지 못했습니다. 질문을 더 구체화하거나 "
             "문서번호를 지정해 다시 시도해 주세요.",
+            candidate_count=len(window), comparison=comparison,
         )
-    return RetrievalResult(selected[:top_k], "selected" if selected else "no_match")
+    returned = selected[:limit]
+    omitted = tuple(doc["document_id"] for doc in selected[limit:])
+    status = "selected" if selected else "no_match"
+    if omitted:
+        status = "partial_retrieval"
+    return RetrievalResult(
+        returned, status, candidate_count=len(window), comparison=comparison, omitted_ids=omitted,
+    )
 
 
 def search_hybrid(query: str, top_k: int = 3) -> list[dict]:
@@ -216,12 +278,14 @@ def search_hybrid(query: str, top_k: int = 3) -> list[dict]:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("query")
-    parser.add_argument("--top-k", type=int, default=3)
+    parser.add_argument("--top-k", type=int, default=3, help="Semantic return limit (up to 6 for case comparisons)")
     args = parser.parse_args()
 
     result = retrieve_hybrid(args.query, args.top_k)
-    if result.notice:
-        print(result.notice)
+    if note := result.notice or result.scope_note:
+        print(note)
+    if result.omitted_ids:
+        print("제외된 문서번호:", ", ".join(result.omitted_ids))
 
     for rank, document in enumerate(result.documents, start=1):
         print(f"\nRank: {rank}")

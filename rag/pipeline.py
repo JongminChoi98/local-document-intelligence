@@ -30,7 +30,7 @@ def ask(
     original_question: str | None = None,
 ) -> dict:
     started = perf_counter()
-    retrieval = retrieve_hybrid(question, top_k)
+    retrieval = retrieve_hybrid(question, top_k, intent_query=original_question)
     retrieval_seconds = perf_counter() - started
     matches = retrieval.documents
     # Rewriting supplies search context; the user's current wording controls the
@@ -43,7 +43,17 @@ def ask(
         "prompt_tokens": 0, "completion_tokens": 0, "generation_seconds": 0.0,
         "retrieval_seconds": retrieval_seconds,
     }
-    prefix = ""
+    if retrieval.candidate_count:
+        result["retrieval_coverage"] = {
+            "candidates": retrieval.candidate_count, "selected": retrieval.selected_count,
+            "returned": len(matches), "comparison": retrieval.comparison,
+            "omitted_ids": list(retrieval.omitted_ids),
+        }
+    prefix = retrieval.scope_note
+    if retrieval.omitted_ids:
+        prefix += "\n\n제외된 문서번호: " + ", ".join(map(literal_value, retrieval.omitted_ids))
+    if prefix:
+        prefix += "\n\n"
 
     def finish(answer: str, mode: str, status: str | None = None) -> dict:
         if status is not None:
@@ -56,7 +66,8 @@ def ask(
     if not matches:
         if calculation and retrieval.status == "no_match":
             return finish(_CALCULATION_SCOPE, "calculation_notice", "calculation_limit")
-        return finish("질문과 관련된 정비 기록을 찾을 수 없습니다.", "notice")
+        scope = f"검색 후보 {retrieval.candidate_count}건에서 " if retrieval.candidate_count else ""
+        return finish(scope + "질문과 관련된 정비 기록을 찾을 수 없습니다.", "notice")
 
     documents, records, failures = [], [], []
     for doc in matches:
@@ -81,7 +92,7 @@ def ask(
                 "verification_notice", "source_unverified",
             )
         listed = ", ".join(literal_value(doc["document_id"]) for doc in documents)
-        prefix = (
+        prefix += (
             f"부분 결과입니다. 검색된 {len(matches)}개 중 {len(documents)}개 문서({listed})의 원본을 확인했습니다. "
             "요청 범위 전체에 대한 비교나 합계는 보류합니다.\n\n" + reasons + "\n\n"
         )
@@ -134,7 +145,7 @@ def ask(
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("question")
-    parser.add_argument("--top-k", type=int, default=3)
+    parser.add_argument("--top-k", type=int, default=3, help="Semantic return limit (up to 6 for case comparisons)")
     args = parser.parse_args()
 
     result = ask(args.question, args.top_k)

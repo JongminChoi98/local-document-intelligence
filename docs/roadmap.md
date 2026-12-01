@@ -43,8 +43,7 @@ maintenance document template.
 
 - BM25 and advanced keyword retrieval
 - Evaluate unrelated selections and missed cases on fresh, labeled field-language queries
-- Track candidate Top-6 misses separately from relevant records lost at the default Top-3 return limit
-- Evaluate changes to candidate count, return limit and retrieval architecture in a separate task
+- Track candidate, model-selection, return-limit, and answer-evidence misses separately on independent records
 - Metadata filtering
 - LDI-008 evaluated the BGE CPU INT8 reranker and kept the Qwen relevance selector. Future alternatives require separate evaluation.
 - Quantitative retrieval evaluation

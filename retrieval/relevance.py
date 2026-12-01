@@ -26,6 +26,10 @@ class SelectionError(Exception):
     """The candidate set could not be classified reliably."""
 
 
+class SelectionContextLimit(SelectionError):
+    """The complete set of candidate texts exceeds the selector input budget."""
+
+
 def select_relevant(query: str, candidates: list[dict]) -> list[dict]:
     if not candidates:
         return []
@@ -39,7 +43,7 @@ def select_relevant(query: str, candidates: list[dict]) -> list[dict]:
         )},
     ]
     if not messages_fit(messages, SELECTION_SETTINGS):
-        raise SelectionError("Candidate records exceed the classification context.")
+        raise SelectionContextLimit("Candidate records exceed the classification context.")
 
     schema = {
         "type": "array",

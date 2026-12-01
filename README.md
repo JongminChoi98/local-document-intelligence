@@ -95,6 +95,7 @@ Developer documentation added after that tag is maintained on main.
 - Persistent ChromaDB vector storage
 - Semantic and hybrid search with RRF
 - Direct document ID lookup and local Qwen selection of relevant candidate records
+- Semantic comparisons report their candidate scope. When the return limit excludes selected records, the answer lists their IDs for direct lookup.
 - Answers cite fields from Excel records whose document ID and normalized text match the index. Partial results identify each excluded document and the reason.
 - Parts-count queries with explicit document IDs use Python to total supported integer quantities by unit. Missing quantities are reported separately.
 - Conversational RAG with query rewriting and safe fallback
@@ -174,7 +175,8 @@ http://127.0.0.1:8501
 | Context Window | 16384 |
 | Temperature | 0.1 |
 | Max Output Tokens | 1024 |
-| Semantic candidates / returned records | 6 / up to 3 |
+| Semantic candidates / default returned records | 6 / up to 3 |
+| Explicit CLI Top-K for a semantic case comparison | Up to 6 |
 | Explicit document IDs per question | Up to 6 |
 | Embedding Model | bge-m3:567m |
 
