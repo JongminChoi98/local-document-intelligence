@@ -25,10 +25,6 @@ Project: Local Document Intelligence
 | docs/roadmap.md | 향후 개발 계획 |
 | prompts/PROJECT_ONBOARDING.md | 프로젝트 인수 및 환경 분석 |
 | qa/CODEX_QA_PROMPT.md | 통합 기능 검증 |
-| docs/archive/ | 초기 기술 검증 기록 |
-
-Archive 문서는 과거 개발 기록이며
-현재 구현 상태를 보증하지 않는다.
 
 문서와 실제 구현이 다르면 차이를 보고한다.
 

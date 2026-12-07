@@ -30,21 +30,6 @@ improving document preprocessing.
 Avoid adding individual mapping rules for every
 maintenance document template.
 
-## Release gate for the local prototype
-
-The single-user v0.1.1 release target requires correct explicit-ID lookup,
-verified citations, conservative part counts, and distinct failure and partial
-result messages. Keep the mixed-quantity regression alongside the normal
-quantity checks. A D20 cell listing five washers issued and two used must
-yield the original entry with a reason for withholding its count. Release
-registration still requires review of the focused regression results and
-separate approval for the version and tag.
-
-Similar-case search can miss relevant records or select a neighboring fault.
-Its candidate and return limits remain visible to users. Establish operational
-quality with independently labelled, authorized maintenance records before
-considering internal deployment.
-
 ## Post-MVP Development
 
 ### Document Intelligence

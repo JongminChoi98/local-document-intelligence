@@ -965,7 +965,6 @@ v0.1.0 표기는 역사적 기준이다. `uv lock --check --offline`과 `git dif
 - [Project README](../README.md)
 - [Developer Overview](developer-overview.md)
 - [System Architecture](architecture.md)
-- [Local LLM Validation](archive/local-llm-validation.md)
 - [Development Roadmap](roadmap.md)
 
 ## Official References
