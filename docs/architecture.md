@@ -1,6 +1,6 @@
 # System Architecture
 
-Version: v0.1.0
+Version: v0.1.1
 
 Scope: Current main branch, including stabilization changes.
 The original MVP remains available under the v0.1.0 tag.
@@ -22,7 +22,7 @@ This is not a fully atomic transaction.
 
 ## Question Answering Pipeline
 
-The v0.1.1 release target covers local, single-user use of the supported A/S
+v0.1.1 covers local, single-user use of the supported A/S
 workbook. Semantic search supports case exploration. An empty selection describes
 only the candidates examined in that request. Explicit lookup can check records
 whose IDs are already known.

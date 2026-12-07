@@ -5,13 +5,13 @@ built with Python, Ollama, ChromaDB, SQLite, and Streamlit.
 
 ## Project Status
 
-Version: v0.1.0
+Version: v0.1.1
 Status: MVP / Local Prototype
 
-### Intended scope for v0.1.1
+### Scope for v0.1.1
 
-The release target is a single-user local development prototype for one vehicle
-A/S maintenance Excel template. The version above is the currently registered version.
+v0.1.1 is a single-user local development prototype for one vehicle A/S
+maintenance Excel template.
 
 | Task | Example question | What to expect |
 |---|---|---|

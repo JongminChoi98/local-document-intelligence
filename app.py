@@ -384,7 +384,7 @@ with st.sidebar:
 
 
 
-    st.caption("Local RAG Prototype v0.1.0")
+    st.caption("Local RAG Prototype v0.1.1")
 
 
 st.title("A/S 정비 이력 질의응답")
